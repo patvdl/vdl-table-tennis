@@ -50,7 +50,7 @@ function Podium({ t }: { t: TournamentSummary }) {
 }
 
 function fmtPct(p: number): string {
-  if (p <= 0) return "—";
+  if (p <= 0) return "0%";
   if (p < 0.005) return "<1%";
   if (p > 0.995 && p < 1) return ">99%";
   return `${Math.round(p * 100)}%`;

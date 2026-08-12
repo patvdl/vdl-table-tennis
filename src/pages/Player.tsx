@@ -205,7 +205,7 @@ export default function PlayerPage() {
           <div className="stat-group">
             <div className="group-title">Time at the top</div>
             <div className="group-hero">
-              <span className="big">{standings.no1 ? standings.no1.days : "—"}</span>
+              <span className="big">{standings.no1 ? standings.no1.days : 0}</span>
               <span className="ctx">
                 days at #1
                 {standings.no1 && (
@@ -236,7 +236,7 @@ export default function PlayerPage() {
                     </button>
                   </>
                 ) : (
-                  "—"
+                  <span className="mono">0</span>
                 )}
               </span>
             </div>
@@ -283,7 +283,7 @@ export default function PlayerPage() {
                     </button>
                   </>
                 ) : (
-                  "—"
+                  <span className="mono">0</span>
                 )}
               </span>
             </div>
@@ -307,7 +307,7 @@ export default function PlayerPage() {
                     </button>
                   </>
                 ) : (
-                  "—"
+                  <span className="mono">0</span>
                 )}
               </span>
             </div>
@@ -344,7 +344,7 @@ export default function PlayerPage() {
                     </span>
                   </>
                 ) : (
-                  "—"
+                  <span className="mono">0</span>
                 )}
               </span>
             </div>
