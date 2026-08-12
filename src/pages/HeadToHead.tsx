@@ -67,22 +67,24 @@ export default function HeadToHeadPage() {
     return any ? { a: sa, b: sb } : null;
   }, [h2h]);
 
+  /** Split bar: green share grows with A's lead, blue with B's */
+  const shareBar = (shareA: number) => (
+    <div className="duel-bar">
+      <div className="seg-a" style={{ width: `${shareA * 100}%` }} />
+      <div className="seg-b" style={{ width: `${(1 - shareA) * 100}%` }} />
+    </div>
+  );
+
   /**
-   * Split bar: green share grows with A's lead, blue with B's.
-   * Clamped so the trailing player always keeps a sliver of colour.
+   * Count-based bar. A genuine 0 on one side hands the leader the whole
+   * bar; in any real contest both sides keep at least a sliver of colour.
    */
-  const shareBar = (rawShareA: number) => {
-    const shareA = Math.min(0.95, Math.max(0.05, rawShareA));
-    return (
-      <div className="duel-bar">
-        <div className="seg-a" style={{ width: `${shareA * 100}%` }} />
-        <div className="seg-b" style={{ width: `${(1 - shareA) * 100}%` }} />
-      </div>
+  const duelBar = (va: number, vb: number) => {
+    const raw = va + vb > 0 ? va / (va + vb) : 0.5;
+    return shareBar(
+      va > 0 && vb > 0 ? Math.min(0.95, Math.max(0.05, raw)) : raw,
     );
   };
-
-  const duelBar = (va: number, vb: number) =>
-    shareBar(va + vb > 0 ? va / (va + vb) : 0.5);
 
   /** ATP-style career box shown on each player's side of the comparison */
   const sideCard = (name: string, cls: "win-a" | "win-b") => {
@@ -343,11 +345,17 @@ export default function HeadToHeadPage() {
                       splitting by raw share — a ±100 swing leans the bar hard
                       one way but never wipes the other colour out entirely. */}
                   {shareBar(
-                    0.5 +
-                      0.5 *
-                        Math.tanh(
-                          (h2h.ratingSwingA - h2h.ratingSwingB) / 240,
-                        ),
+                    Math.min(
+                      0.95,
+                      Math.max(
+                        0.05,
+                        0.5 +
+                          0.5 *
+                            Math.tanh(
+                              (h2h.ratingSwingA - h2h.ratingSwingB) / 240,
+                            ),
+                      ),
+                    ),
                   )}
                 </div>
                 <div className="duel-meta">
