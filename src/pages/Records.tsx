@@ -5,6 +5,9 @@ import { useAuth } from "../store/auth";
 import { computeRecords } from "../lib/records";
 import type { RankSpan, StreakRecord } from "../lib/records";
 import type { SetRecordEntry } from "../types";
+
+/** A longest-set row: an admin-entered record, or one derived from a match score */
+type SetRow = SetRecordEntry & { derived?: boolean };
 import { RATED_MIN } from "../lib/elo";
 import { formatDate, pct, round0 } from "../lib/format";
 import Avatar from "../components/Avatar";
@@ -68,23 +71,54 @@ export default function Records() {
   const records = useMemo(() => computeRecords(replayResult.enriched), [replayResult]);
 
   // Longest sets, most points played first, split by what the set was
-  // played to (stored with each entry — points alone can't tell a deuce
-  // marathon first-to-11 apart from a first-to-21 set).
-  const longSets = useMemo(
-    () =>
-      [...sets].sort((a, b) => {
-        const pa = parseSetPoints(a.score);
-        const pb = parseSetPoints(b.score);
+  // played to. First-to-11 sets are purely admin-entered; the first-to-21
+  // list also pulls straight from the match log — a match recorded with a
+  // points score (winner on 21+, e.g. 29-27) was a single set to 21.
+  const derived21 = useMemo<SetRow[]>(() => {
+    const key = (date: string, winner: string, loser: string, score: string) => {
+      const p = parseSetPoints(score);
+      return `${date}|${winner}|${loser}|${p ? `${p.w}-${p.l}` : score}`;
+    };
+    const manual = new Set(sets.map((s) => key(s.date, s.winner, s.loser, s.score)));
+    return replayResult.enriched
+      .filter((m) => {
+        if (!m.score) return false;
+        const p = parseSetPoints(m.score);
         return (
-          (pb?.total ?? 0) - (pa?.total ?? 0) ||
-          (pb?.w ?? 0) - (pa?.w ?? 0) ||
-          a.date.localeCompare(b.date)
+          p !== null &&
+          p.w >= 21 &&
+          !manual.has(key(m.date, m.winnerName, m.loserName, m.score))
         );
-      }),
+      })
+      .map((m) => ({
+        id: `match-${m.id}`,
+        date: m.date,
+        winner: m.winnerName,
+        loser: m.loserName,
+        score: m.score!,
+        target: 21 as const,
+        derived: true,
+      }));
+  }, [replayResult, sets]);
+
+  const sortSets = (list: SetRow[]) =>
+    [...list].sort((a, b) => {
+      const pa = parseSetPoints(a.score);
+      const pb = parseSetPoints(b.score);
+      return (
+        (pb?.total ?? 0) - (pa?.total ?? 0) ||
+        (pb?.w ?? 0) - (pa?.w ?? 0) ||
+        a.date.localeCompare(b.date)
+      );
+    });
+  const longSets11 = useMemo(
+    () => sortSets(sets.filter((s) => s.target === 11)),
     [sets],
   );
-  const longSets21 = useMemo(() => longSets.filter((s) => s.target === 21), [longSets]);
-  const longSets11 = useMemo(() => longSets.filter((s) => s.target === 11), [longSets]);
+  const longSets21 = useMemo(
+    () => sortSets([...sets.filter((s) => s.target === 21), ...derived21]),
+    [sets, derived21],
+  );
 
   const [showAddSet, setShowAddSet] = useState<null | "21" | "11">(null);
   const [setWinner, setSetWinner] = useState("");
@@ -241,7 +275,7 @@ export default function Records() {
   const longestSetCard = (
     title: string,
     key: "21" | "11",
-    list: SetRecordEntry[],
+    list: SetRow[],
     placeholder: string,
   ) => (
     <div className="card">
@@ -261,8 +295,11 @@ export default function Records() {
         )}
       </div>
       <p className="sub">
-        The longest first-to-{key} sets by points played. Match results don't
-        record set points, so these are entered here as they happen.
+        {key === "21"
+          ? "The longest first-to-21 sets by points played. Matches recorded " +
+            "with a points score count automatically; more can be added here."
+          : "The longest first-to-11 sets by points played, entered here as " +
+            "they happen."}
       </p>
 
       {showAddSet === key && role === "admin" && (
@@ -342,15 +379,18 @@ export default function Records() {
                     <td style={{ color: "var(--text-dim)" }}>{formatDate(s.date)}</td>
                     {role === "admin" && (
                       <td style={{ textAlign: "right" }}>
-                        <button
-                          className="btn ghost"
-                          style={{ padding: "2px 10px", fontSize: 11 }}
-                          onClick={() =>
-                            deleteSet(s.id, `${s.winner} ${s.score} ${s.loser}`)
-                          }
-                        >
-                          Delete
-                        </button>
+                        {/* Derived rows live in the match log — edit the match instead */}
+                        {!s.derived && (
+                          <button
+                            className="btn ghost"
+                            style={{ padding: "2px 10px", fontSize: 11 }}
+                            onClick={() =>
+                              deleteSet(s.id, `${s.winner} ${s.score} ${s.loser}`)
+                            }
+                          >
+                            Delete
+                          </button>
+                        )}
                       </td>
                     )}
                   </tr>
