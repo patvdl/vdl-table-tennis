@@ -19,6 +19,11 @@ update public.set_records
   set target = case when (split_part(score, '-', 1))::int >= 21 then 21 else 11 end
   where target is null;
 
+-- Known correction: Emily's 26-24 over Patrick was a deuce first-to-11 set.
+update public.set_records
+  set target = 11
+  where winner = 'Emily' and loser = 'Patrick' and score = '26-24';
+
 alter table public.set_records alter column target set not null;
 alter table public.set_records alter column target set default 21;
 
