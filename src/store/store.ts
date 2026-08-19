@@ -129,6 +129,16 @@ const LOCAL_T_KEY = "vdl-tt-tournaments-v1";
 const LOCAL_P_KEY = "vdl-tt-avatars-v1";
 const LOCAL_D_KEY = "vdl-tt-trash-v1";
 const LOCAL_S_KEY = "vdl-tt-sets-v1";
+
+/**
+ * Rows saved before the explicit target column existed carry no target —
+ * infer it from the score (a winner on 21+ points reads as first to 21).
+ */
+function normalizeSetTarget(target: unknown, score: string): 21 | 11 {
+  if (target === 21 || target === 11) return target;
+  const w = Number(score.split(/[-–]/)[0]);
+  return Number.isFinite(w) && w >= 21 ? 21 : 11;
+}
 const LOCAL_DT_KEY = "vdl-tt-tournament-trash-v1";
 
 /** Full snapshot of a deleted player, enough to restore them completely */
@@ -452,7 +462,8 @@ const localStore: DataStore = {
   async loadSets() {
     try {
       const raw = localStorage.getItem(LOCAL_S_KEY);
-      return raw ? (JSON.parse(raw) as SetRecordEntry[]) : [];
+      const all = raw ? (JSON.parse(raw) as SetRecordEntry[]) : [];
+      return all.map((s) => ({ ...s, target: normalizeSetTarget(s.target, s.score) }));
     } catch {
       return [];
     }
@@ -826,6 +837,7 @@ function makeSupabaseStore(): DataStore {
         winner: String(r.winner),
         loser: String(r.loser),
         score: String(r.score),
+        target: normalizeSetTarget(r.target, String(r.score)),
       }));
     },
     async addSet(s) {
@@ -834,8 +846,22 @@ function makeSupabaseStore(): DataStore {
         winner: s.winner,
         loser: s.loser,
         score: s.score,
+        target: s.target,
       });
-      if (error) throw new Error(error.message);
+      if (!error) return;
+      // Pre-migration schema without the target column: insert without it
+      // and let normalizeSetTarget infer the section on load.
+      if (/target/i.test(error.message)) {
+        const retry = await sb.from("set_records").insert({
+          date: s.date,
+          winner: s.winner,
+          loser: s.loser,
+          score: s.score,
+        });
+        if (retry.error) throw new Error(retry.error.message);
+        return;
+      }
+      throw new Error(error.message);
     },
     async removeSet(id) {
       const { error } = await sb.from("set_records").delete().eq("id", id);

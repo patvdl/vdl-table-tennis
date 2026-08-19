@@ -85,6 +85,12 @@ export interface SetRecordEntry {
   loser: string;
   /** Winner's points first, e.g. "33-31" */
   score: string;
+  /**
+   * What the set was played to. Points alone can't tell a deuce marathon
+   * first-to-11 (e.g. 23-21) apart from a first-to-21 set, so the admin's
+   * choice of section is stored explicitly.
+   */
+  target: 21 | 11;
 }
 
 export interface Tournament {

@@ -67,9 +67,9 @@ export default function Records() {
   const { role } = useAuth();
   const records = useMemo(() => computeRecords(replayResult.enriched), [replayResult]);
 
-  // Longest sets, most points played first, split by target score:
-  // a winner on 21+ points was playing first to 21, anything below is
-  // a first-to-11 set.
+  // Longest sets, most points played first, split by what the set was
+  // played to (stored with each entry — points alone can't tell a deuce
+  // marathon first-to-11 apart from a first-to-21 set).
   const longSets = useMemo(
     () =>
       [...sets].sort((a, b) => {
@@ -83,14 +83,8 @@ export default function Records() {
       }),
     [sets],
   );
-  const longSets21 = useMemo(
-    () => longSets.filter((s) => (parseSetPoints(s.score)?.w ?? 0) >= 21),
-    [longSets],
-  );
-  const longSets11 = useMemo(
-    () => longSets.filter((s) => (parseSetPoints(s.score)?.w ?? 0) < 21),
-    [longSets],
-  );
+  const longSets21 = useMemo(() => longSets.filter((s) => s.target === 21), [longSets]);
+  const longSets11 = useMemo(() => longSets.filter((s) => s.target === 11), [longSets]);
 
   const [showAddSet, setShowAddSet] = useState<null | "21" | "11">(null);
   const [setWinner, setSetWinner] = useState("");
@@ -122,6 +116,11 @@ export default function Records() {
       setSetErr("The winner's points come first, so they must be higher.");
       return;
     }
+    const target = showAddSet === "11" ? 11 : 21;
+    if (points.w < target) {
+      setSetErr(`A first-to-${target} set needs the winner on at least ${target} points.`);
+      return;
+    }
     setSetBusy(true);
     try {
       await addSetRecord({
@@ -129,6 +128,7 @@ export default function Records() {
         winner,
         loser,
         score: `${points.w}-${points.l}`,
+        target,
       });
       setSetWinner("");
       setSetLoser("");
@@ -1244,8 +1244,8 @@ export default function Records() {
         )}
       </div>
 
-      {longestSetCard("Longest set — first to 21", "21", longSets21, "33-31")}
       {longestSetCard("Longest set — first to 11", "11", longSets11, "15-13")}
+      {longestSetCard("Longest set — first to 21", "21", longSets21, "33-31")}
     </div>
   );
 }
