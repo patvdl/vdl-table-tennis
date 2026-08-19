@@ -70,7 +70,7 @@ export interface DataStore {
   restorePlayer(name: string): Promise<void>;
   /** Permanently discard a soft-deleted player's data right now */
   purgeDeletedPlayer(name: string): Promise<void>;
-  /** Admin-entered single-set scorelines for the "Longest set played" record */
+  /** Admin-entered single-set scorelines for the longest-set records */
   loadSets(): Promise<SetRecordEntry[]>;
   addSet(s: Omit<SetRecordEntry, "id">): Promise<void>;
   removeSet(id: string): Promise<void>;

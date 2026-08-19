@@ -74,9 +74,9 @@ export interface DeletedTournament {
 }
 
 /**
- * A single-set scoreline worth remembering (deuce marathons). Match results
- * don't record per-set points, so admins enter these separately for the
- * "Longest set played" record.
+ * A single-set scoreline worth remembering. Match results don't record
+ * per-set points, so admins enter these separately for the longest-set
+ * records (first to 21 and first to 11).
  */
 export interface SetRecordEntry {
   id: string;

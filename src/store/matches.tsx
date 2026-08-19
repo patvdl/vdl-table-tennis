@@ -43,7 +43,7 @@ interface MatchesState {
   trash: DeletedPlayer[];
   /** Soft-deleted tournaments (with their matches) inside the restore window */
   tournamentTrash: DeletedTournament[];
-  /** Admin-entered single-set scorelines (deuce marathons) */
+  /** Admin-entered single-set scorelines for the longest-set records */
   sets: SetRecordEntry[];
   setPlayerAvatar(name: string, avatar: string | null): Promise<void>;
   addPlayer(name: string): Promise<void>;

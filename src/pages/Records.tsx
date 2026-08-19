@@ -4,6 +4,7 @@ import { useMatches } from "../store/matches";
 import { useAuth } from "../store/auth";
 import { computeRecords } from "../lib/records";
 import type { RankSpan, StreakRecord } from "../lib/records";
+import type { SetRecordEntry } from "../types";
 import { RATED_MIN } from "../lib/elo";
 import { formatDate, pct, round0 } from "../lib/format";
 import Avatar from "../components/Avatar";
@@ -66,7 +67,9 @@ export default function Records() {
   const { role } = useAuth();
   const records = useMemo(() => computeRecords(replayResult.enriched), [replayResult]);
 
-  // Longest sets, most points played first
+  // Longest sets, most points played first, split by target score:
+  // a winner on 21+ points was playing first to 21, anything below is
+  // a first-to-11 set.
   const longSets = useMemo(
     () =>
       [...sets].sort((a, b) => {
@@ -80,8 +83,16 @@ export default function Records() {
       }),
     [sets],
   );
+  const longSets21 = useMemo(
+    () => longSets.filter((s) => (parseSetPoints(s.score)?.w ?? 0) >= 21),
+    [longSets],
+  );
+  const longSets11 = useMemo(
+    () => longSets.filter((s) => (parseSetPoints(s.score)?.w ?? 0) < 21),
+    [longSets],
+  );
 
-  const [showAddSet, setShowAddSet] = useState(false);
+  const [showAddSet, setShowAddSet] = useState<null | "21" | "11">(null);
   const [setWinner, setSetWinner] = useState("");
   const [setLoser, setSetLoser] = useState("");
   const [setScore, setSetScore] = useState("");
@@ -122,7 +133,7 @@ export default function Records() {
       setSetWinner("");
       setSetLoser("");
       setSetScore("");
-      setShowAddSet(false);
+      setShowAddSet(null);
     } catch (err) {
       setSetErr(err instanceof Error ? err.message : String(err));
     } finally {
@@ -221,9 +232,142 @@ export default function Records() {
     `${formatDate(s.start)} → ${s.end ? formatDate(s.end) : "still active"}`;
 
   const spanLine = (s: RankSpan) =>
-    `${formatDate(s.start)} → ${s.end ? formatDate(s.end) : "present"} · ${s.days} ${
-      s.days === 1 ? "day" : "days"
-    }`;
+    s.end === s.start
+      ? `${formatDate(s.start)} · 1 day`
+      : `${formatDate(s.start)} → ${s.end ? formatDate(s.end) : "present"} · ${s.days} ${
+          s.days === 1 ? "day" : "days"
+        }`;
+
+  const longestSetCard = (
+    title: string,
+    key: "21" | "11",
+    list: SetRecordEntry[],
+    placeholder: string,
+  ) => (
+    <div className="card">
+      <div className="card-head">
+        <h2>{title}</h2>
+        {role === "admin" && (
+          <button
+            className="btn ghost"
+            style={{ padding: "4px 14px", fontSize: 12 }}
+            onClick={() => {
+              setShowAddSet(showAddSet === key ? null : key);
+              setSetErr(null);
+            }}
+          >
+            {showAddSet === key ? "Cancel" : "+ Add set"}
+          </button>
+        )}
+      </div>
+      <p className="sub">
+        The longest first-to-{key} sets by points played. Match results don't
+        record set points, so these are entered here as they happen.
+      </p>
+
+      {showAddSet === key && role === "admin" && (
+        <form
+          onSubmit={submitSet}
+          style={{
+            display: "flex",
+            gap: 12,
+            flexWrap: "wrap",
+            alignItems: "flex-end",
+            marginBottom: 16,
+          }}
+        >
+          <div style={{ minWidth: 160, flex: "1 1 160px" }}>
+            <label className="field">Set winner</label>
+            <PlayerCombo value={setWinner} onChange={setSetWinner} placeholder="Winner" />
+          </div>
+          <div style={{ minWidth: 160, flex: "1 1 160px" }}>
+            <label className="field">Set loser</label>
+            <PlayerCombo value={setLoser} onChange={setSetLoser} placeholder="Loser" />
+          </div>
+          <div style={{ width: 130 }}>
+            <label className="field">Set score</label>
+            <input
+              value={setScore}
+              onChange={(e) => setSetScore(e.target.value)}
+              placeholder={placeholder}
+              inputMode="numeric"
+            />
+          </div>
+          <div style={{ width: 170 }}>
+            <label className="field">Date</label>
+            <input
+              type="date"
+              value={setDate}
+              onChange={(e) => setSetDate(e.target.value)}
+              max={new Date().toISOString().slice(0, 10)}
+            />
+          </div>
+          <button className="btn" type="submit" disabled={setBusy}>
+            {setBusy ? "Saving…" : "Save set"}
+          </button>
+          {setErr && (
+            <span style={{ color: "var(--red)", fontSize: 13, flexBasis: "100%" }}>
+              {setErr}
+            </span>
+          )}
+        </form>
+      )}
+
+      {list.length > 0 ? (
+        <>
+          <Hero
+            player={list[0].winner}
+            value={list[0].score}
+            context={`beat ${list[0].loser} · ${formatDate(list[0].date)} · ${
+              parseSetPoints(list[0].score)?.total ?? 0
+            } points played`}
+          />
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                {list.slice(0, shown(`sets${key}`)).map((s, i) => (
+                  <tr key={s.id}>
+                    <td className="rank-cell">{i + 1}</td>
+                    <td>
+                      <PlayerLink name={s.winner} />{" "}
+                      <span style={{ color: "var(--text-dim)" }}>beat</span>{" "}
+                      <PlayerLink name={s.loser} />
+                    </td>
+                    <td className="num" style={{ fontFamily: "var(--mono)" }}>
+                      {s.score}
+                    </td>
+                    <td className="num" style={{ color: "var(--text-dim)" }}>
+                      {parseSetPoints(s.score)?.total ?? "—"} pts
+                    </td>
+                    <td style={{ color: "var(--text-dim)" }}>{formatDate(s.date)}</td>
+                    {role === "admin" && (
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          className="btn ghost"
+                          style={{ padding: "2px 10px", fontSize: 11 }}
+                          onClick={() =>
+                            deleteSet(s.id, `${s.winner} ${s.score} ${s.loser}`)
+                          }
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {seeMore(`sets${key}`, list.length)}
+        </>
+      ) : (
+        <p className="sub">
+          No sets recorded yet.
+          {role === "admin" && " Use “+ Add set” when one happens."}
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <div className="records-grid">
@@ -1100,130 +1244,8 @@ export default function Records() {
         )}
       </div>
 
-      <div className="card records-span">
-        <div className="card-head">
-          <h2>Longest set played</h2>
-          {role === "admin" && (
-            <button
-              className="btn ghost"
-              style={{ padding: "4px 14px", fontSize: 12 }}
-              onClick={() => {
-                setShowAddSet((v) => !v);
-                setSetErr(null);
-              }}
-            >
-              {showAddSet ? "Cancel" : "+ Add set"}
-            </button>
-          )}
-        </div>
-        <p className="sub">
-          Marathon deuce battles — the single sets with the most points played.
-          Match results don't record set points, so these are entered here as
-          they happen.
-        </p>
-
-        {showAddSet && role === "admin" && (
-          <form
-            onSubmit={submitSet}
-            style={{
-              display: "flex",
-              gap: 12,
-              flexWrap: "wrap",
-              alignItems: "flex-end",
-              marginBottom: 16,
-            }}
-          >
-            <div style={{ minWidth: 160, flex: "1 1 160px" }}>
-              <label className="field">Set winner</label>
-              <PlayerCombo value={setWinner} onChange={setSetWinner} placeholder="Winner" />
-            </div>
-            <div style={{ minWidth: 160, flex: "1 1 160px" }}>
-              <label className="field">Set loser</label>
-              <PlayerCombo value={setLoser} onChange={setSetLoser} placeholder="Loser" />
-            </div>
-            <div style={{ width: 130 }}>
-              <label className="field">Set score</label>
-              <input
-                value={setScore}
-                onChange={(e) => setSetScore(e.target.value)}
-                placeholder="33-31"
-                inputMode="numeric"
-              />
-            </div>
-            <div style={{ width: 170 }}>
-              <label className="field">Date</label>
-              <input
-                type="date"
-                value={setDate}
-                onChange={(e) => setSetDate(e.target.value)}
-                max={new Date().toISOString().slice(0, 10)}
-              />
-            </div>
-            <button className="btn" type="submit" disabled={setBusy}>
-              {setBusy ? "Saving…" : "Save set"}
-            </button>
-            {setErr && (
-              <span style={{ color: "var(--red)", fontSize: 13, flexBasis: "100%" }}>
-                {setErr}
-              </span>
-            )}
-          </form>
-        )}
-
-        {longSets.length > 0 ? (
-          <>
-            <Hero
-              player={longSets[0].winner}
-              value={longSets[0].score}
-              context={`beat ${longSets[0].loser} · ${formatDate(longSets[0].date)} · ${
-                parseSetPoints(longSets[0].score)?.total ?? 0
-              } points played`}
-            />
-            <div className="table-wrap">
-              <table>
-                <tbody>
-                  {longSets.slice(0, shown("longSets")).map((s, i) => (
-                    <tr key={s.id}>
-                      <td className="rank-cell">{i + 1}</td>
-                      <td>
-                        <PlayerLink name={s.winner} />{" "}
-                        <span style={{ color: "var(--text-dim)" }}>beat</span>{" "}
-                        <PlayerLink name={s.loser} />
-                      </td>
-                      <td className="num" style={{ fontFamily: "var(--mono)" }}>
-                        {s.score}
-                      </td>
-                      <td className="num" style={{ color: "var(--text-dim)" }}>
-                        {parseSetPoints(s.score)?.total ?? "—"} pts
-                      </td>
-                      <td style={{ color: "var(--text-dim)" }}>{formatDate(s.date)}</td>
-                      {role === "admin" && (
-                        <td style={{ textAlign: "right" }}>
-                          <button
-                            className="btn ghost"
-                            style={{ padding: "2px 10px", fontSize: 11 }}
-                            onClick={() =>
-                              deleteSet(s.id, `${s.winner} ${s.score} ${s.loser}`)
-                            }
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {seeMore("longSets", longSets.length)}
-          </>
-        ) : (
-          <p className="sub">
-            No marathon sets recorded yet.
-            {role === "admin" && " Use “+ Add set” when one happens."}
-          </p>
-        )}
-      </div>
+      {longestSetCard("Longest set — first to 21", "21", longSets21, "33-31")}
+      {longestSetCard("Longest set — first to 11", "11", longSets11, "15-13")}
     </div>
   );
 }

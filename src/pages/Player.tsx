@@ -555,8 +555,11 @@ function SpansModal({
         >
           {spans.map((s, i) => (
             <div key={i}>
-              <span className="rank-cell">{i + 1}.</span> {formatDate(s.start)} →{" "}
-              {s.end ? formatDate(s.end) : "present"} ·{" "}
+              <span className="rank-cell">{i + 1}.</span>{" "}
+              {s.end === s.start
+                ? formatDate(s.start)
+                : `${formatDate(s.start)} → ${s.end ? formatDate(s.end) : "present"}`}{" "}
+              ·{" "}
               <span style={{ color: "var(--text)" }}>
                 {s.days} {s.days === 1 ? "day" : "days"}
               </span>
