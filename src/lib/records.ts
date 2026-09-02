@@ -196,72 +196,30 @@ interface StandingsRecords {
   giantKillers: GiantKillerRecord[];
 }
 
-/**
- * Every date a player sat at #1 (or in the top 5) at any point mid-day,
- * re-ranked after every match in the same seq order career-high rank uses.
- * The daily boards only see the standings as each day closed, so a reign
- * that starts and ends between two boards would otherwise vanish.
- */
-function rankTouches(enriched: EnrichedMatch[]): {
-  no1: Map<string, Set<string>>;
-  top5: Map<string, Set<string>>;
-} {
-  const rating = new Map<string, number>();
-  const played = new Map<string, number>();
-  const no1 = new Map<string, Set<string>>();
-  const top5 = new Map<string, Set<string>>();
-  const touch = (map: Map<string, Set<string>>, name: string, date: string) => {
-    const dates = map.get(name) ?? new Set<string>();
-    dates.add(date);
-    map.set(name, dates);
-  };
-  for (const m of enriched) {
-    rating.set(m.player1, m.rating1After);
-    rating.set(m.player2, m.rating2After);
-    played.set(m.player1, (played.get(m.player1) ?? 0) + 1);
-    played.set(m.player2, (played.get(m.player2) ?? 0) + 1);
-    const ranked = [...rating.entries()]
-      .filter(([name]) => (played.get(name) ?? 0) >= RATED_MIN)
-      .sort((a, b) => b[1] - a[1]);
-    if (ranked.length > 0) touch(no1, ranked[0][0], m.date);
-    for (const [name] of ranked.slice(0, 5)) touch(top5, name, m.date);
-  }
-  return { no1, top5 };
-}
-
 const standingsCache = new WeakMap<EnrichedMatch[], StandingsRecords>();
 /** Cached #1/top-5/giant-killer records, shared by the record book and profiles */
 export function standingsFor(enriched: EnrichedMatch[]): StandingsRecords {
   let s = standingsCache.get(enriched);
   if (!s) {
-    s = computeStandingsRecords(enriched, dailyBoardsFor(enriched));
+    s = computeStandingsRecords(enriched);
     standingsCache.set(enriched, s);
   }
   return s;
 }
 
 /**
- * Records that depend on the standings over time, derived from the daily
- * boards:
- * - days spent at #1 (the day's #1 holds it until the standings next change)
- * - days spent ranked in the top 5
+ * Records that depend on the standings over time, re-ranked after every
+ * match (the same seq-order replay career-high rank uses):
+ * - days spent at #1, split into stints — losing the spot ends the stint,
+ *   even if it's regained later the same day
+ * - days spent ranked in the top 5, tracked the same way
  * - wins over the reigning #1 (the #1 going into that day's play)
  */
-function computeStandingsRecords(
-  enriched: EnrichedMatch[],
-  boards: DailyBoard[],
-): {
+function computeStandingsRecords(enriched: EnrichedMatch[]): {
   reigns: ReignRecord[];
   topFive: TopFiveRecord[];
   giantKillers: GiantKillerRecord[];
 } {
-  const byDate = new Map<string, EnrichedMatch[]>();
-  for (const m of enriched) {
-    const list = byDate.get(m.date) ?? [];
-    list.push(m);
-    byDate.set(m.date, list);
-  }
-
   const reignSpans = new Map<string, RankSpan[]>();
   const top5Spans = new Map<string, RankSpan[]>();
   type KillTally = {
@@ -271,10 +229,17 @@ function computeStandingsRecords(
     victories: EnrichedMatch[];
   };
   const kills = new Map<string, KillTally>();
+
+  const rating = new Map<string, number>();
+  const played = new Map<string, number>();
   let holder: string | null = null;
   let holderSince: string | null = null;
   let prevTop5 = new Set<string>();
   let currentTop5: string[] = [];
+  // The #1 going into each day's play — kills count against this holder
+  // all day, even after they drop the spot mid-session.
+  let dayDate = "";
+  let dayHolder: string | null = null;
 
   const openSpan = (map: Map<string, RankSpan[]>, name: string, date: string) => {
     const list = map.get(name) ?? [];
@@ -287,76 +252,59 @@ function computeStandingsRecords(
     if (last && last.end === null) last.end = date;
   };
 
-  for (let i = 0; i < boards.length; i++) {
-    const { date, board } = boards[i];
-
-    // Wins over the #1: `holder` is still the reigning #1 going into
-    // this day's play (standings update after the day's matches).
-    if (holder) {
-      for (const m of byDate.get(date) ?? []) {
-        if (m.loserName !== holder) continue;
-        const k: KillTally = kills.get(m.winnerName) ?? {
-          wins: 0,
-          latest: m.date,
-          victims: new Map(),
-          victories: [],
-        };
-        k.wins++;
-        k.latest = m.date;
-        k.victims.set(holder, (k.victims.get(holder) ?? 0) + 1);
-        k.victories.push(m);
-        kills.set(m.winnerName, k);
-      }
+  for (const m of enriched) {
+    if (m.date !== dayDate) {
+      dayDate = m.date;
+      dayHolder = holder;
     }
 
-    const top = board[0]?.name;
-    if (!top) continue; // nobody rated yet
+    // Wins over the #1: counted against the reigning #1 going into the day
+    if (dayHolder && m.loserName === dayHolder) {
+      const k: KillTally = kills.get(m.winnerName) ?? {
+        wins: 0,
+        latest: m.date,
+        victims: new Map(),
+        victories: [],
+      };
+      k.wins++;
+      k.latest = m.date;
+      k.victims.set(dayHolder, (k.victims.get(dayHolder) ?? 0) + 1);
+      k.victories.push(m);
+      kills.set(m.winnerName, k);
+    }
 
-    if (top !== holder) {
-      if (holder) closeSpan(reignSpans, holder, date);
-      openSpan(reignSpans, top, date);
+    // Standings after this match, ranked best first (rated players only)
+    rating.set(m.player1, m.rating1After);
+    rating.set(m.player2, m.rating2After);
+    played.set(m.player1, (played.get(m.player1) ?? 0) + 1);
+    played.set(m.player2, (played.get(m.player2) ?? 0) + 1);
+    const ranked = [...rating.entries()]
+      .filter(([name]) => (played.get(name) ?? 0) >= RATED_MIN)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
+
+    const top = ranked[0];
+    if (top && top !== holder) {
+      if (holder) closeSpan(reignSpans, holder, m.date);
+      openSpan(reignSpans, top, m.date);
       holder = top;
-      holderSince = date;
+      holderSince = m.date;
     }
 
-    currentTop5 = board.slice(0, 5).map((p) => p.name);
+    currentTop5 = ranked.slice(0, 5);
     for (const name of currentTop5) {
-      if (!prevTop5.has(name)) openSpan(top5Spans, name, date);
+      if (!prevTop5.has(name)) openSpan(top5Spans, name, m.date);
     }
     for (const name of prevTop5) {
-      if (!currentTop5.includes(name)) closeSpan(top5Spans, name, date);
+      if (!currentTop5.includes(name)) closeSpan(top5Spans, name, m.date);
     }
     prevTop5 = new Set(currentTop5);
   }
 
-  // A reign can start and end between two end-of-day boards — the player
-  // hit the spot mid-day but lost it before the close. Career-high rank
-  // tracks those moments (it re-ranks after every match), so credit each
-  // touched day no board-derived stint covers as its own 1-day stint.
-  const today = todayIso();
-  const injectTouches = (
-    map: Map<string, RankSpan[]>,
-    touches: Map<string, Set<string>>,
-  ) => {
-    for (const [name, dates] of touches) {
-      const spans = map.get(name) ?? [];
-      for (const date of dates) {
-        const covered = spans.some((s) => date >= s.start && date <= (s.end ?? today));
-        if (!covered) spans.push({ start: date, end: date, days: 1 });
-      }
-      if (spans.length > 0) {
-        spans.sort((a, b) => a.start.localeCompare(b.start));
-        map.set(name, spans);
-      }
-    }
-  };
-  const touches = rankTouches(enriched);
-  injectTouches(reignSpans, touches.no1);
-  injectTouches(top5Spans, touches.top5);
-
   // Stamp each stint's length; day totals derive from the stints so the
   // details always add up to the headline number. Reaching a spot at all
   // counts for at least one day, however briefly it was held.
+  const today = todayIso();
   const finalize = (spans: RankSpan[]) => {
     for (const s of spans) s.days = Math.max(1, diffDays(s.start, s.end ?? today));
     return spans.reduce((sum, s) => sum + s.days, 0);
